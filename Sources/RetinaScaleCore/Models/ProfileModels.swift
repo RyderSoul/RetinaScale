@@ -131,6 +131,9 @@ public struct RetinaScaleConfig: Codable, Equatable, Sendable {
     public var showBuiltinDisplay: Bool
     public var enableSafetyRevertCountdown: Bool
     public var safetyRevertSeconds: Int
+    public var enableVolumeKeysForDDC: Bool
+    public var enableBrightnessKeysForExternal: Bool
+    public var showMediaKeyOSD: Bool
     public var profiles: [String: MonitorProfile]
 
     public init(
@@ -139,6 +142,9 @@ public struct RetinaScaleConfig: Codable, Equatable, Sendable {
         showBuiltinDisplay: Bool = false,
         enableSafetyRevertCountdown: Bool = true,
         safetyRevertSeconds: Int = 15,
+        enableVolumeKeysForDDC: Bool = true,
+        enableBrightnessKeysForExternal: Bool = true,
+        showMediaKeyOSD: Bool = true,
         profiles: [String: MonitorProfile] = [:]
     ) {
         self.schemaVersion = schemaVersion
@@ -146,6 +152,9 @@ public struct RetinaScaleConfig: Codable, Equatable, Sendable {
         self.showBuiltinDisplay = showBuiltinDisplay
         self.enableSafetyRevertCountdown = enableSafetyRevertCountdown
         self.safetyRevertSeconds = safetyRevertSeconds
+        self.enableVolumeKeysForDDC = enableVolumeKeysForDDC
+        self.enableBrightnessKeysForExternal = enableBrightnessKeysForExternal
+        self.showMediaKeyOSD = showMediaKeyOSD
         self.profiles = profiles
     }
 
@@ -155,6 +164,9 @@ public struct RetinaScaleConfig: Codable, Equatable, Sendable {
         case showBuiltinDisplay
         case enableSafetyRevertCountdown
         case safetyRevertSeconds
+        case enableVolumeKeysForDDC
+        case enableBrightnessKeysForExternal
+        case showMediaKeyOSD
         case profiles
     }
 
@@ -165,6 +177,9 @@ public struct RetinaScaleConfig: Codable, Equatable, Sendable {
         self.showBuiltinDisplay = try c.decodeIfPresent(Bool.self, forKey: .showBuiltinDisplay) ?? false
         self.enableSafetyRevertCountdown = try c.decodeIfPresent(Bool.self, forKey: .enableSafetyRevertCountdown) ?? true
         self.safetyRevertSeconds = try c.decodeIfPresent(Int.self, forKey: .safetyRevertSeconds) ?? 15
+        self.enableVolumeKeysForDDC = try c.decodeIfPresent(Bool.self, forKey: .enableVolumeKeysForDDC) ?? true
+        self.enableBrightnessKeysForExternal = try c.decodeIfPresent(Bool.self, forKey: .enableBrightnessKeysForExternal) ?? true
+        self.showMediaKeyOSD = try c.decodeIfPresent(Bool.self, forKey: .showMediaKeyOSD) ?? true
         self.profiles = try c.decodeIfPresent([String: MonitorProfile].self, forKey: .profiles) ?? [:]
     }
 }

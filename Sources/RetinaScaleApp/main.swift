@@ -93,13 +93,19 @@ private func runDiagnoseCommand() {
 
     for display in externals {
         let profile = ProfileStore.shared.profile(for: display.key, in: config)
-        let presets = ScalingCalculator.generateProportionalPresets(
+        let generatedPresets = ScalingCalculator.generateProportionalPresets(
             nativeWidth: display.nativePixelWidth,
             nativeHeight: display.nativePixelHeight,
             maxBackingWidth: caps.maxBackingPixelWidth,
             maxBackingHeight: caps.maxBackingPixelHeight,
             customScalePercents: profile?.customScalePercents ?? [],
             customResolutions: profile?.customResolutions ?? []
+        )
+        let presets = ScalingCalculator.mergeNativeHiDPIModes(
+            generatedPresets,
+            nativeWidth: display.nativePixelWidth,
+            nativeHeight: display.nativePixelHeight,
+            availableModes: display.allModes
         )
         print("")
         print("[\(display.name)] 型号 \(display.key.modelKey) (原生 \(display.nativePixelWidth)×\(display.nativePixelHeight)):")
@@ -134,13 +140,19 @@ private func runPreviewPlistCommand() {
 
     for display in externals {
         let profile = ProfileStore.shared.profile(for: display.key, in: config)
-        let presets = ScalingCalculator.generateProportionalPresets(
+        let generatedPresets = ScalingCalculator.generateProportionalPresets(
             nativeWidth: display.nativePixelWidth,
             nativeHeight: display.nativePixelHeight,
             maxBackingWidth: caps.maxBackingPixelWidth,
             maxBackingHeight: caps.maxBackingPixelHeight,
             customScalePercents: profile?.customScalePercents ?? [],
             customResolutions: profile?.customResolutions ?? []
+        )
+        let presets = ScalingCalculator.mergeNativeHiDPIModes(
+            generatedPresets,
+            nativeWidth: display.nativePixelWidth,
+            nativeHeight: display.nativePixelHeight,
+            availableModes: display.allModes
         )
         let targetPath = OverridePlistService.overrideFilePath(for: display.key)
         let dict = OverridePlistService.buildOverrideDictionary(

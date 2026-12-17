@@ -28,6 +28,7 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("CoreGraphics"),
+                .linkedFramework("CoreAudio"),
                 .linkedFramework("ColorSync"),
                 .linkedFramework("QuartzCore"),
                 .linkedFramework("IOKit"),
@@ -42,6 +43,7 @@ let package = Package(
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("CoreGraphics"),
+                .linkedFramework("ApplicationServices"),
                 .linkedFramework("ServiceManagement")
             ]
         ),

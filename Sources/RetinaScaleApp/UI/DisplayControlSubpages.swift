@@ -672,6 +672,140 @@ struct ConfigProtectionSubpageView: View {
     }
 }
 
+// MARK: - Keyboard Media Keys Subpage
+
+struct KeyboardControlSubpageView: View {
+    @ObservedObject var viewModel: RetinaScaleViewModel
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ControlSectionCard {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(viewModel.mediaKeyTapActive ? Color.green : Color.orange)
+                        .frame(width: 8, height: 8)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(viewModel.mediaKeyTapActive ? "媒体键接管已激活" : "需要辅助功能权限")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text(viewModel.accessibilityGranted
+                             ? "键盘音量键、静音键与亮度键可实时控制外接显示器"
+                             : "macOS 要求授予「辅助功能」权限后才能拦截键盘音量/亮度键")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+                }
+
+                HStack(spacing: 8) {
+                    if !viewModel.accessibilityGranted {
+                        Button("前往系统设置授权") {
+                            viewModel.requestAccessibilityForMediaKeys()
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                    }
+
+                    Button("刷新权限状态") {
+                        viewModel.refreshMediaKeyStatus()
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.bordered)
+                }
+
+                if !viewModel.accessibilityGranted {
+                    Text("提示：如果此前已授权过旧版 RetinaScale，覆盖更新后请在「隐私与安全性 → 辅助功能」中先关闭再重新打开 RetinaScale 开关。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            ControlSectionCard {
+                Text("当前音频输出路由")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                if let audio = viewModel.defaultAudioOutput {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(audio.name.isEmpty ? "默认输出设备" : audio.name)（\(audio.transportLabel)）")
+                                .font(.system(size: 12, weight: .medium))
+                            Text(audio.shouldRouteVolumeKeysToDDC
+                                 ? "系统音量已锁定 / 外接显示通道 → 音量键将控制外接屏 DDC"
+                                 : "系统原生支持音量调节 → 音量键保持系统控制（不影响耳机/本机扬声器）")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                } else {
+                    Text("未读取到当前默认音频输出设备。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            ControlSectionCard {
+                Text("按键控制选项")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                keySwitchRow(
+                    title: "键盘音量 / 静音键控制外接屏 DDC",
+                    subtitle: "按音量键自动调节支持 DDC 音量的外接屏，切到 AirPods 或扬声器时自动放行",
+                    isOn: Binding(
+                        get: { viewModel.config.enableVolumeKeysForDDC },
+                        set: { viewModel.setEnableVolumeKeysForDDC($0) }
+                    )
+                )
+
+                Divider()
+
+                keySwitchRow(
+                    title: "键盘亮度键控制外接屏",
+                    subtitle: "根据鼠标所在屏幕调节：外接屏走 DDC 或软件调光，内建屏保持系统原生",
+                    isOn: Binding(
+                        get: { viewModel.config.enableBrightnessKeysForExternal },
+                        set: { viewModel.setEnableBrightnessKeysForExternal($0) }
+                    )
+                )
+
+                Divider()
+
+                keySwitchRow(
+                    title: "按键时显示屏幕浮窗（OSD）",
+                    subtitle: "按住 Option + Shift 可 2% 精细微调（普通每格 6%）",
+                    isOn: Binding(
+                        get: { viewModel.config.showMediaKeyOSD },
+                        set: { viewModel.setShowMediaKeyOSD($0) }
+                    )
+                )
+            }
+        }
+        .onAppear {
+            viewModel.refreshMediaKeyStatus()
+        }
+    }
+
+    private func keySwitchRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                Text(subtitle)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
+    }
+}
+
 // MARK: - Shared Selectable Row
 
 struct SelectableListItemRow: View {

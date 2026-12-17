@@ -330,11 +330,13 @@ public final class DisplayManager {
             ? EDIDMetadata()
             : EDIDParser.readDisplayMetadata(vendorID: vendorID, productID: productID, serialNumber: serialNumber)
 
-        let (nativeWidth, nativeHeight) = resolveNativeDimensions(
+        let caSnapshot = isVirtual ? nil : ColorModeService.shared.snapshot(for: id)
+        let (nativeWidth, nativeHeight) = Self.resolveNativeDimensions(
             displayID: id,
             edid: edid,
             allModes: allModes,
-            currentMode: currentMode
+            currentMode: currentMode,
+            colorModeSnapshot: caSnapshot
         )
 
         let name = EDIDParser.bestDisplayName(
@@ -373,34 +375,53 @@ public final class DisplayManager {
         )
     }
 
-    private func resolveNativeDimensions(
+    public static func resolveNativeDimensions(
         displayID: CGDirectDisplayID,
         edid: EDIDMetadata,
         allModes: [DisplayModeInfo],
-        currentMode: DisplayModeInfo
+        currentMode: DisplayModeInfo,
+        colorModeSnapshot: ColorModeSnapshot? = nil
     ) -> (Int, Int) {
-        if let nw = edid.nativePixelWidth, let nh = edid.nativePixelHeight, nw > 0, nh > 0 {
-            return (nw, nh)
+        // Collect trustworthy physical panel dimension candidates (all immune to Override Plist virtual modes):
+        // 1. Modes tagged with macOS kDisplayModeNativeFlag (0x02000000) — macOS has already parsed CTA-861/DisplayID.
+        // 2. Non-virtual physical link timings from QuartzCore CADisplay.
+        // 3. Parsed EDID / IOKit DisplayAttributes / non-virtual TimingElements.
+        var trustedCandidates: [(Int, Int)] = []
+
+        if let nativeLo = allModes
+            .filter({ ($0.ioFlags & Self.kDisplayModeNativeFlag) != 0 && !$0.isHiDPI && $0.pixelWidth > 0 && $0.pixelHeight > 0 })
+            .max(by: { ($0.pixelWidth * $0.pixelHeight) < ($1.pixelWidth * $1.pixelHeight) }) {
+            trustedCandidates.append((nativeLo.pixelWidth, nativeLo.pixelHeight))
         }
 
-        let nativeFlagLoDPI = allModes
-            .filter { ($0.ioFlags & Self.kDisplayModeNativeFlag) != 0 && !$0.isHiDPI }
-            .max { ($0.pixelWidth * $0.pixelHeight) < ($1.pixelWidth * $1.pixelHeight) }
-        if let mode = nativeFlagLoDPI, mode.pixelWidth > 0, mode.pixelHeight > 0 {
-            return (mode.pixelWidth, mode.pixelHeight)
+        if let nativeAny = allModes
+            .filter({ ($0.ioFlags & Self.kDisplayModeNativeFlag) != 0 && $0.pixelWidth > 0 && $0.pixelHeight > 0 })
+            .max(by: { ($0.pixelWidth * $0.pixelHeight) < ($1.pixelWidth * $1.pixelHeight) }) {
+            trustedCandidates.append((nativeAny.pixelWidth, nativeAny.pixelHeight))
+        }
+
+        if let caSnap = colorModeSnapshot {
+            let physicalModes = caSnap.availableModes.filter { !$0.isVirtual && $0.width > 0 && $0.height > 0 }
+            if let maxCA = physicalModes.max(by: { ($0.width * $0.height) < ($1.width * $1.height) }) {
+                trustedCandidates.append((maxCA.width, maxCA.height))
+            }
+            if let curCA = caSnap.currentMode, !curCA.isVirtual, curCA.width > 0, curCA.height > 0 {
+                trustedCandidates.append((curCA.width, curCA.height))
+            }
+        }
+
+        if let nw = edid.nativePixelWidth, let nh = edid.nativePixelHeight, nw > 0, nh > 0 {
+            trustedCandidates.append((nw, nh))
+        }
+
+        if let bestTrusted = trustedCandidates.max(by: { ($0.0 * $0.1) < ($1.0 * $1.1) }) {
+            return bestTrusted
         }
 
         let maxLoDPI = allModes
             .filter { !$0.isHiDPI && $0.pixelWidth > 0 && $0.pixelHeight > 0 }
             .max { ($0.pixelWidth * $0.pixelHeight) < ($1.pixelWidth * $1.pixelHeight) }
         if let mode = maxLoDPI {
-            return (mode.pixelWidth, mode.pixelHeight)
-        }
-
-        let nativeFlagAny = allModes
-            .filter { ($0.ioFlags & Self.kDisplayModeNativeFlag) != 0 }
-            .max { ($0.logicalWidth * $0.logicalHeight) < ($1.logicalWidth * $1.logicalHeight) }
-        if let mode = nativeFlagAny, mode.pixelWidth > 0, mode.pixelHeight > 0 {
             return (mode.pixelWidth, mode.pixelHeight)
         }
 

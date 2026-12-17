@@ -15,23 +15,18 @@ public enum EDIDParser {
         }
 
         let manufacturerCode = decodePNPManufacturer(bytes[8], bytes[9])
-        var nativeWidth: Int?
-        var nativeHeight: Int?
+        var timingCandidates: [(width: Int, height: Int, preferred: Bool)] = []
         var edidProductName: String?
         var panelDescriptorStrings: [String] = []
         var minRefreshRate: Double?
         var maxRefreshRate: Double?
 
-        for offset in [54, 72, 90, 108] where offset + 18 <= bytes.count {
+        // 1. Base EDID Block 0 (offsets 54, 72, 90, 108)
+        for (idx, offset) in [54, 72, 90, 108].enumerated() where offset + 18 <= bytes.count {
             let isDisplayDescriptor = (bytes[offset] == 0x00 && bytes[offset + 1] == 0x00)
             if !isDisplayDescriptor {
-                if nativeWidth == nil && nativeHeight == nil {
-                    let hActive = Int(bytes[offset + 2]) | (Int(bytes[offset + 4] & 0xF0) << 4)
-                    let vActive = Int(bytes[offset + 5]) | (Int(bytes[offset + 7] & 0xF0) << 4)
-                    if hActive > 0 && vActive > 0 {
-                        nativeWidth = hActive
-                        nativeHeight = vActive
-                    }
+                if let (w, h) = parseEDIDDetailedTiming(bytes, offset: offset) {
+                    timingCandidates.append((w, h, idx == 0))
                 }
                 continue
             }
@@ -62,11 +57,40 @@ public enum EDIDParser {
             }
         }
 
+        // 2. EDID Extension Blocks (CTA-861 tag 0x02 & DisplayID 1.3/2.0 tag 0x70)
+        // High-refresh 4K/2K/5K monitors commonly place 1920x1080 in Block 0 for legacy compatibility
+        // and store their true native timing (e.g. 3840x2160 @ 144/160/180Hz) in extension blocks.
+        let declaredExtensions = Int(bytes[126])
+        let availableExtensions = max(0, (bytes.count / 128) - 1)
+        let extCount = min(declaredExtensions, availableExtensions)
+
+        for extIdx in 0..<extCount {
+            let blockStart = (extIdx + 1) * 128
+            let extTag = bytes[blockStart]
+            switch extTag {
+            case 0x02:
+                timingCandidates.append(contentsOf: parseCTA861ExtensionTimings(bytes, blockStart: blockStart))
+            case 0x70:
+                timingCandidates.append(contentsOf: parseDisplayIDExtensionTimings(bytes, blockStart: blockStart))
+            default:
+                break
+            }
+        }
+
+        let bestTiming = timingCandidates.max { lhs, rhs in
+            let areaL = lhs.width * lhs.height
+            let areaR = rhs.width * rhs.height
+            if areaL != areaR {
+                return areaL < areaR
+            }
+            return !lhs.preferred && rhs.preferred
+        }
+
         return EDIDMetadata(
             edidProductName: edidProductName,
             manufacturerCode: manufacturerCode,
-            nativePixelWidth: nativeWidth,
-            nativePixelHeight: nativeHeight,
+            nativePixelWidth: bestTiming?.width,
+            nativePixelHeight: bestTiming?.height,
             supportsHDR: false,
             supportsVRR: false,
             minRefreshRate: minRefreshRate,
@@ -82,8 +106,10 @@ public enum EDIDParser {
     ) -> EDIDMetadata {
         var matchedAttributes: [String: Any]?
         var matchedEDIDData: Data?
+        var matchedTimingMax: (Int, Int)?
         var bestAttrScore = -1
         var bestEDIDScore = -1
+        var bestTimingScore = -1
 
         let serviceClasses = [
             "AppleCLCD2",
@@ -132,6 +158,10 @@ public enum EDIDParser {
                     bestEDIDScore = candidateMatch
                     matchedEDIDData = candidateEDID
                 }
+                if let timingMax = extractMaxPhysicalTiming(from: props), candidateMatch > bestTimingScore {
+                    bestTimingScore = candidateMatch
+                    matchedTimingMax = timingMax
+                }
             }
         }
 
@@ -140,8 +170,20 @@ public enum EDIDParser {
 
         let attrWidth = intValue(matchedAttributes?["NativeFormatHorizontalPixels"])
         let attrHeight = intValue(matchedAttributes?["NativeFormatVerticalPixels"])
-        let nativeWidth = (attrWidth ?? 0) > 0 ? attrWidth : parsedEDID.nativePixelWidth
-        let nativeHeight = (attrHeight ?? 0) > 0 ? attrHeight : parsedEDID.nativePixelHeight
+
+        var nativeCandidates: [(Int, Int)] = []
+        if let w = attrWidth, let h = attrHeight, w > 0, h > 0 {
+            nativeCandidates.append((w, h))
+        }
+        if let timingMax = matchedTimingMax, timingMax.0 > 0, timingMax.1 > 0 {
+            nativeCandidates.append(timingMax)
+        }
+        if let w = parsedEDID.nativePixelWidth, let h = parsedEDID.nativePixelHeight, w > 0, h > 0 {
+            nativeCandidates.append((w, h))
+        }
+        let bestNative = nativeCandidates.max { ($0.0 * $0.1) < ($1.0 * $1.1) }
+        let nativeWidth = bestNative?.0
+        let nativeHeight = bestNative?.1
 
         var manufacturer = parsedEDID.manufacturerCode
         if manufacturer == nil,
@@ -211,6 +253,164 @@ public enum EDIDParser {
     }
 
     // MARK: - Helpers
+
+    private static func parseEDIDDetailedTiming(_ bytes: [UInt8], offset: Int) -> (Int, Int)? {
+        guard offset + 18 <= bytes.count else { return nil }
+        // Pixel clock == 0 indicates a display descriptor, not a DTD.
+        guard bytes[offset] != 0x00 || bytes[offset + 1] != 0x00 else { return nil }
+        let hActive = Int(bytes[offset + 2]) | (Int(bytes[offset + 4] & 0xF0) << 4)
+        let vActive = Int(bytes[offset + 5]) | (Int(bytes[offset + 7] & 0xF0) << 4)
+        guard isSaneNativeResolution(width: hActive, height: vActive) else { return nil }
+        return (hActive, vActive)
+    }
+
+    private static func parseCTA861ExtensionTimings(_ bytes: [UInt8], blockStart: Int) -> [(width: Int, height: Int, preferred: Bool)] {
+        guard blockStart + 128 <= bytes.count else { return [] }
+        var results: [(width: Int, height: Int, preferred: Bool)] = []
+        let dtdOffset = Int(bytes[blockStart + 2])
+
+        // 1. Data Block Collection (bytes 4 ..< dtdOffset) — parse Video Data Block VICs for UHD/4K/5K/8K
+        if dtdOffset > 4 && dtdOffset <= 127 {
+            var pos = blockStart + 4
+            let dataEnd = blockStart + dtdOffset
+            while pos < dataEnd {
+                let header = bytes[pos]
+                let tagCode = (header >> 5) & 0x07
+                let length = Int(header & 0x1F)
+                let blockEnd = min(pos + 1 + length, dataEnd)
+                if tagCode == 2 { // Video Data Block
+                    for idx in (pos + 1)..<blockEnd {
+                        let raw = bytes[idx]
+                        let isNative = (raw & 0x80) != 0
+                        let vic = Int(raw & 0x7F)
+                        if let (w, h) = resolutionForCTAVIC(vic) {
+                            results.append((w, h, isNative))
+                        }
+                    }
+                }
+                pos = blockEnd
+            }
+        }
+
+        // 2. Detailed Timing Descriptors starting at dtdOffset
+        if dtdOffset >= 4 && dtdOffset <= 109 {
+            var pos = blockStart + dtdOffset
+            let blockEnd = blockStart + 127
+            while pos + 18 <= blockEnd {
+                if bytes[pos] == 0x00 && bytes[pos + 1] == 0x00 {
+                    break
+                }
+                if let (w, h) = parseEDIDDetailedTiming(bytes, offset: pos) {
+                    results.append((w, h, false))
+                }
+                pos += 18
+            }
+        }
+
+        return results
+    }
+
+    private static func resolutionForCTAVIC(_ vic: Int) -> (Int, Int)? {
+        switch vic {
+        case 93...97, 103...107, 117, 118:
+            return (3840, 2160)
+        case 98...102, 218, 219:
+            return (4096, 2160)
+        case 125, 126:
+            return (5120, 2160)
+        case 194...201:
+            return (7680, 4320)
+        default:
+            return nil
+        }
+    }
+
+    private static func parseDisplayIDExtensionTimings(_ bytes: [UInt8], blockStart: Int) -> [(width: Int, height: Int, preferred: Bool)] {
+        guard blockStart + 128 <= bytes.count else { return [] }
+        var results: [(width: Int, height: Int, preferred: Bool)] = []
+
+        // DisplayID section header starts at blockStart + 1:
+        // [1] version/rev, [2] payload length, [3] product type, [4] ext count, [5...] data blocks
+        let sectionLength = Int(bytes[blockStart + 2])
+        let sectionEnd = min(blockStart + 5 + sectionLength, blockStart + 127)
+        var pos = blockStart + 5
+
+        while pos + 3 <= sectionEnd {
+            let blockTag = bytes[pos]
+            let dataLen = Int(bytes[pos + 2])
+            let dataStart = pos + 3
+            let dataEnd = min(dataStart + dataLen, sectionEnd)
+
+            switch blockTag {
+            case 0x03, 0x22:
+                // DisplayID 1.3 Type I (0x03) and DisplayID 2.0 Type VII (0x22) Detailed Timing (20 bytes each)
+                var tPos = dataStart
+                while tPos + 20 <= dataEnd {
+                    let isPreferred = (bytes[tPos + 3] & 0x80) != 0
+                    let hActive = 1 + (Int(bytes[tPos + 4]) | (Int(bytes[tPos + 5]) << 8))
+                    let vActive = 1 + (Int(bytes[tPos + 12]) | (Int(bytes[tPos + 13]) << 8))
+                    if isSaneNativeResolution(width: hActive, height: vActive) {
+                        results.append((hActive, vActive, isPreferred))
+                    }
+                    tPos += 20
+                }
+            case 0x01:
+                // DisplayID 1.3 Display Parameters Data Block: native pixel count at payload offset 4..7
+                if dataStart + 8 <= dataEnd {
+                    let w = Int(bytes[dataStart + 4]) | (Int(bytes[dataStart + 5]) << 8)
+                    let h = Int(bytes[dataStart + 6]) | (Int(bytes[dataStart + 7]) << 8)
+                    if isSaneNativeResolution(width: w, height: h) {
+                        results.append((w, h, true))
+                    }
+                }
+            case 0x21:
+                // DisplayID 2.0 Display Parameters Data Block: native pixel count at payload offset 8..11
+                if dataStart + 12 <= dataEnd {
+                    let w = Int(bytes[dataStart + 8]) | (Int(bytes[dataStart + 9]) << 8)
+                    let h = Int(bytes[dataStart + 10]) | (Int(bytes[dataStart + 11]) << 8)
+                    if isSaneNativeResolution(width: w, height: h) {
+                        results.append((w, h, true))
+                    }
+                }
+            default:
+                break
+            }
+
+            if dataEnd <= pos {
+                break
+            }
+            pos = dataEnd
+        }
+
+        return results
+    }
+
+    private static func extractMaxPhysicalTiming(from props: [String: Any]) -> (Int, Int)? {
+        guard let timings = props["TimingElements"] as? [[String: Any]] else { return nil }
+        var best: (Int, Int)?
+        for item in timings {
+            if boolValue(item["IsVirtual"]) { continue }
+            guard let hAttrs = item["HorizontalAttributes"] as? [String: Any],
+                  let vAttrs = item["VerticalAttributes"] as? [String: Any],
+                  let w = intValue(hAttrs["Active"]),
+                  let h = intValue(vAttrs["Active"]),
+                  isSaneNativeResolution(width: w, height: h) else {
+                continue
+            }
+            if let existing = best {
+                if w * h > existing.0 * existing.1 {
+                    best = (w, h)
+                }
+            } else {
+                best = (w, h)
+            }
+        }
+        return best
+    }
+
+    private static func isSaneNativeResolution(width: Int, height: Int) -> Bool {
+        width >= 640 && height >= 480 && width <= 16384 && height <= 8640
+    }
 
     private static func decodePNPManufacturer(_ b0: UInt8, _ b1: UInt8) -> String? {
         let raw = (UInt16(b0) << 8) | UInt16(b1)

@@ -11,6 +11,7 @@ enum PopoverSubpage: String, Hashable {
     case inputSource
     case colorProfile
     case configProtection
+    case keyboardControl
     case manageDisplay
 
     var title: String {
@@ -23,6 +24,7 @@ enum PopoverSubpage: String, Hashable {
         case .inputSource: return "输入源"
         case .colorProfile: return "颜色描述文件"
         case .configProtection: return "配置保护"
+        case .keyboardControl: return "键盘媒体键"
         case .manageDisplay: return "管理显示器"
         }
     }
@@ -88,7 +90,7 @@ struct PopoverRootView: View {
             Divider()
             footerBar
         }
-        .frame(width: 368, height: 648)
+        .frame(width: 368, height: 680)
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: viewModel.selectedDisplayID) { _, _ in
             isScrubbingResolution = false
@@ -416,6 +418,15 @@ struct PopoverRootView: View {
                     }
 
                     ControlCenterMenuRow(
+                        title: "键盘媒体键",
+                        systemImage: "keyboard",
+                        trailingText: keyboardStatusText,
+                        trailingAccent: viewModel.mediaKeyTapActive ? .accentColor : (viewModel.accessibilityGranted ? .secondary : .orange)
+                    ) {
+                        activeSubpage = .keyboardControl
+                    }
+
+                    ControlCenterMenuRow(
                         title: "管理显示器",
                         systemImage: "wrench.and.screwdriver",
                         trailingText: engineStatusBadge(for: display, isVirtual: isVirtual),
@@ -480,6 +491,8 @@ struct PopoverRootView: View {
             ColorProfileSubpageView(viewModel: viewModel, display: display)
         case .configProtection:
             ConfigProtectionSubpageView(viewModel: viewModel, display: display)
+        case .keyboardControl:
+            KeyboardControlSubpageView(viewModel: viewModel)
         case .manageDisplay:
             EngineControlView(viewModel: viewModel, display: display)
         }
@@ -685,6 +698,13 @@ struct PopoverRootView: View {
         case .hardwareDDC: return "亮度 (组合)"
         case .softwareGamma: return "亮度 (软件)"
         }
+    }
+
+    private var keyboardStatusText: String {
+        if !viewModel.config.enableVolumeKeysForDDC && !viewModel.config.enableBrightnessKeysForExternal {
+            return "已关闭"
+        }
+        return viewModel.mediaKeyTapActive ? "已激活" : "待授权"
     }
 
     private func engineStatusBadge(for display: DisplayInfo, isVirtual: Bool) -> String {

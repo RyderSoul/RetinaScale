@@ -57,6 +57,9 @@ final class RetinaScaleViewModel: ObservableObject {
     @Published private(set) var ddcProbingDisplayIDs: Set<CGDirectDisplayID> = []
     @Published private(set) var nativeBrightnessValues: [CGDirectDisplayID: Double] = [:]
     @Published private(set) var softwareAdjustments: [CGDirectDisplayID: SoftwareImageAdjustment] = [:]
+    @Published private(set) var accessibilityGranted: Bool = false
+    @Published private(set) var mediaKeyTapActive: Bool = false
+    @Published private(set) var defaultAudioOutput: DefaultAudioOutputInfo?
 
     private var revertTimer: Timer?
     private var pendingConfirmationAction: (() -> Void)?
@@ -78,6 +81,7 @@ final class RetinaScaleViewModel: ObservableObject {
             }
         }
         DisplayManager.shared.startMonitoring()
+        setupMediaKeyHandling()
         refreshDisplays(triggerAutoApply: true)
     }
 
@@ -190,6 +194,7 @@ final class RetinaScaleViewModel: ObservableObject {
         if triggerAutoApply {
             applyProtectedSettingsIfNeeded(forceReapply: false)
         }
+        refreshMediaKeyStatus()
     }
 
     func handleSystemWake() {
@@ -781,13 +786,19 @@ final class RetinaScaleViewModel: ObservableObject {
 
     func presets(for display: DisplayInfo) -> [ProportionalPreset] {
         let profile = ProfileStore.shared.profile(for: display.key, in: config)
-        return ScalingCalculator.generateProportionalPresets(
+        let generated = ScalingCalculator.generateProportionalPresets(
             nativeWidth: display.nativePixelWidth,
             nativeHeight: display.nativePixelHeight,
             maxBackingWidth: capabilities.maxBackingPixelWidth,
             maxBackingHeight: capabilities.maxBackingPixelHeight,
             customScalePercents: profile?.customScalePercents ?? [],
             customResolutions: profile?.customResolutions ?? []
+        )
+        return ScalingCalculator.mergeNativeHiDPIModes(
+            generated,
+            nativeWidth: display.nativePixelWidth,
+            nativeHeight: display.nativePixelHeight,
+            availableModes: display.allModes
         )
     }
 
@@ -1307,6 +1318,177 @@ final class RetinaScaleViewModel: ObservableObject {
 
     func setAutoApplyOnReconnect(_ enabled: Bool, for display: DisplayInfo) {
         updateConfigProtection({ $0.enabled = enabled }, for: display)
+    }
+
+    // MARK: - Keyboard Media Keys (Volume / Mute / Brightness) & OSD
+
+    func refreshMediaKeyStatus() {
+        defaultAudioOutput = AudioOutputHelper.defaultOutputDevice()
+        let trusted = MediaKeyController.isAccessibilityGranted
+        accessibilityGranted = trusted
+
+        let wantsTap = config.enableVolumeKeysForDDC || config.enableBrightnessKeysForExternal
+        if trusted && wantsTap {
+            mediaKeyTapActive = MediaKeyController.shared.startIfAuthorized()
+        } else {
+            MediaKeyController.shared.stop()
+            mediaKeyTapActive = false
+        }
+    }
+
+    func requestAccessibilityForMediaKeys() {
+        MediaKeyController.requestAccessibilityPermission()
+        showBanner(.info, "请在「系统设置 → 隐私与安全性 → 辅助功能」中勾选 RetinaScale（若覆盖安装过新版，请先取消勾选再重新打开一次）。")
+    }
+
+    func setEnableVolumeKeysForDDC(_ enabled: Bool) {
+        config.enableVolumeKeysForDDC = enabled
+        persistConfig()
+        refreshMediaKeyStatus()
+    }
+
+    func setEnableBrightnessKeysForExternal(_ enabled: Bool) {
+        config.enableBrightnessKeysForExternal = enabled
+        persistConfig()
+        refreshMediaKeyStatus()
+    }
+
+    func setShowMediaKeyOSD(_ enabled: Bool) {
+        config.showMediaKeyOSD = enabled
+        persistConfig()
+    }
+
+    private func setupMediaKeyHandling() {
+        MediaKeyController.shared.onMediaKeyEvent = { [weak self] action in
+            self?.handleMediaKeyAction(action, execute: true) ?? false
+        }
+        MediaKeyController.shared.shouldConsumeMediaKey = { [weak self] action in
+            self?.handleMediaKeyAction(action, execute: false) ?? false
+        }
+        refreshMediaKeyStatus()
+    }
+
+    private func handleMediaKeyAction(_ action: MediaKeyAction, execute: Bool) -> Bool {
+        switch action {
+        case .volumeUp, .volumeDown, .volumeMute:
+            guard config.enableVolumeKeysForDDC else { return false }
+            let audioInfo = AudioOutputHelper.defaultOutputDevice()
+            defaultAudioOutput = audioInfo
+            // Only intercept when current macOS audio output is HDMI/DP/locked (don't hijack AirPods or Mac speakers)
+            if let audioInfo, !audioInfo.shouldRouteVolumeKeysToDDC {
+                return false
+            }
+
+            let ddcVolumeDisplays = externalDisplays.filter { ddcStates[$0.displayID]?.supportsVolume == true }
+            let candidates = ddcVolumeDisplays.map { (displayID: $0.displayID, name: $0.name) }
+            let cursorID = displayIDUnderMouseCursor()
+
+            guard let targetID = AudioOutputHelper.bestMatchingDDCDisplayID(
+                audioDeviceName: audioInfo?.name ?? "",
+                candidates: candidates,
+                cursorDisplayID: cursorID,
+                selectedDisplayID: selectedDisplayID
+            ),
+            let targetDisplay = ddcVolumeDisplays.first(where: { $0.displayID == targetID }) else {
+                return false
+            }
+
+            guard execute else { return true }
+
+            let currentDDC = ddcState(for: targetDisplay)
+            let currentPct = currentDDC.volume?.percent ?? 50
+
+            switch action {
+            case .volumeUp(let fine):
+                let step = fine ? 2 : 6
+                let nextPct = min(100, currentPct + step)
+                setDDCVolumePercent(nextPct, for: targetDisplay)
+                if config.showMediaKeyOSD {
+                    OSDHudController.shared.show(
+                        kind: .volume(percent: nextPct, isMuted: false),
+                        displayName: targetDisplay.name,
+                        on: targetDisplay.displayID
+                    )
+                }
+            case .volumeDown(let fine):
+                let step = fine ? 2 : 6
+                let nextPct = max(0, currentPct - step)
+                setDDCVolumePercent(nextPct, for: targetDisplay)
+                if config.showMediaKeyOSD {
+                    OSDHudController.shared.show(
+                        kind: .volume(percent: nextPct, isMuted: nextPct == 0),
+                        displayName: targetDisplay.name,
+                        on: targetDisplay.displayID
+                    )
+                }
+            case .volumeMute:
+                toggleDDCMute(for: targetDisplay)
+                let updated = ddcState(for: targetDisplay)
+                if config.showMediaKeyOSD {
+                    OSDHudController.shared.show(
+                        kind: .volume(percent: updated.volume?.percent ?? currentPct, isMuted: updated.isMuted),
+                        displayName: targetDisplay.name,
+                        on: targetDisplay.displayID
+                    )
+                }
+            default:
+                break
+            }
+            return true
+
+        case .brightnessUp(let fine), .brightnessDown(let fine):
+            guard config.enableBrightnessKeysForExternal else { return false }
+            let cursorID = displayIDUnderMouseCursor()
+            let targetDisplay: DisplayInfo?
+            if let cursorID, let match = allDisplays.first(where: { $0.displayID == cursorID && !$0.isVirtual }) {
+                // If cursor is on the built-in display, pass through to macOS native brightness keys.
+                guard !match.isBuiltin else { return false }
+                targetDisplay = match
+            } else {
+                // Headless / Mac mini fallback when cursor screen lookup misses
+                targetDisplay = selectedDisplay.flatMap { $0.isBuiltin ? nil : $0 } ?? externalDisplays.first
+            }
+
+            guard let targetDisplay else { return false }
+            // Native Apple external displays (Studio Display / XDR) already respond to macOS native brightness keys.
+            if brightnessControlMode(for: targetDisplay) == .nativeApple {
+                return false
+            }
+
+            guard execute else { return true }
+
+            let step = fine ? 2 : 6
+            let currentPct = effectiveBrightnessPercent(for: targetDisplay)
+            let mode = brightnessControlMode(for: targetDisplay)
+            let minPct = (mode == .softwareGamma) ? 15 : 0
+            let nextPct: Int
+            if case .brightnessUp = action {
+                nextPct = min(100, currentPct + step)
+            } else {
+                nextPct = max(minPct, currentPct - step)
+            }
+
+            setBrightnessPercent(nextPct, for: targetDisplay)
+            if config.showMediaKeyOSD {
+                OSDHudController.shared.show(
+                    kind: .brightness(percent: nextPct, badge: mode.badgeLabel),
+                    displayName: targetDisplay.name,
+                    on: targetDisplay.displayID
+                )
+            }
+            return true
+        }
+    }
+
+    private func displayIDUnderMouseCursor() -> CGDirectDisplayID? {
+        let mouseLocation = NSEvent.mouseLocation
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        for screen in NSScreen.screens where NSMouseInRect(mouseLocation, screen.frame, false) {
+            if let num = screen.deviceDescription[key] as? NSNumber {
+                return num.uint32Value
+            }
+        }
+        return nil
     }
 
     func toggleLaunchAtLogin() {

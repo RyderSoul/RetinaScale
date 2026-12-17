@@ -1,3 +1,4 @@
+import CoreAudio
 import XCTest
 @testable import RetinaScaleCore
 
@@ -202,5 +203,207 @@ final class DisplayControlTests: XCTestCase {
         XCTAssertTrue(profile.softwareAdjustment.isDefault)
         XCTAssertNil(profile.preferredColorModeID)
         XCTAssertNil(profile.preferredColorProfilePath)
+    }
+
+    // MARK: - Native Resolution Arbitration & Native HiDPI Merging
+
+    func testResolveNativeDimensionsPrefers4KNativeFlagOverStale1080PEDID() {
+        let stale1080EDID = EDIDMetadata(nativePixelWidth: 1920, nativePixelHeight: 1080)
+        let modes: [DisplayModeInfo] = [
+            DisplayModeInfo(
+                ioDisplayModeID: 1,
+                logicalWidth: 1920,
+                logicalHeight: 1080,
+                pixelWidth: 3840,
+                pixelHeight: 2160,
+                refreshRate: 144.0,
+                isUsableForDesktopGUI: true,
+                ioFlags: 0x02000007 // kDisplayModeNativeFlag
+            ),
+            DisplayModeInfo(
+                ioDisplayModeID: 2,
+                logicalWidth: 3840,
+                logicalHeight: 2160,
+                pixelWidth: 3840,
+                pixelHeight: 2160,
+                refreshRate: 144.0,
+                isUsableForDesktopGUI: true,
+                ioFlags: 0x02000003 // kDisplayModeNativeFlag
+            )
+        ]
+
+        let resolved = DisplayManager.resolveNativeDimensions(
+            displayID: 2,
+            edid: stale1080EDID,
+            allModes: modes,
+            currentMode: modes[0],
+            colorModeSnapshot: nil
+        )
+        XCTAssertEqual(resolved.0, 3840)
+        XCTAssertEqual(resolved.1, 2160)
+    }
+
+    func testResolveNativeDimensionsIgnoresOverrideVirtualModesOn2KPanel() {
+        let edid2K = EDIDMetadata(nativePixelWidth: 2560, nativePixelHeight: 1600)
+        let modes: [DisplayModeInfo] = [
+            DisplayModeInfo(
+                ioDisplayModeID: 1,
+                logicalWidth: 2560,
+                logicalHeight: 1600,
+                pixelWidth: 2560,
+                pixelHeight: 1600,
+                refreshRate: 165.0,
+                isUsableForDesktopGUI: true,
+                ioFlags: 0x02000003 // true native panel
+            ),
+            // Synthetic override mode (no kDisplayModeNativeFlag)
+            DisplayModeInfo(
+                ioDisplayModeID: 2,
+                logicalWidth: 2048,
+                logicalHeight: 1280,
+                pixelWidth: 4096,
+                pixelHeight: 2560,
+                refreshRate: 165.0,
+                isUsableForDesktopGUI: true,
+                ioFlags: 0x00000003
+            )
+        ]
+        let caSnap = ColorModeSnapshot(
+            currentMode: DisplayColorMode(
+                width: 2560, height: 1600, refreshRate: 165,
+                encoding: .rgb, bitDepth: 10, range: .full, dynamicRange: .sdr, isVirtual: false
+            ),
+            availableModes: [
+                DisplayColorMode(
+                    width: 5120, height: 2880, refreshRate: 165,
+                    encoding: .rgb, bitDepth: 8, range: .full, dynamicRange: .sdr, isVirtual: true
+                ),
+                DisplayColorMode(
+                    width: 2560, height: 1600, refreshRate: 165,
+                    encoding: .rgb, bitDepth: 10, range: .full, dynamicRange: .sdr, isVirtual: false
+                )
+            ],
+            supportsHDR: true,
+            isHDREnabled: false,
+            isSupported: true
+        )
+
+        let resolved = DisplayManager.resolveNativeDimensions(
+            displayID: 2,
+            edid: edid2K,
+            allModes: modes,
+            currentMode: modes[1],
+            colorModeSnapshot: caSnap
+        )
+        XCTAssertEqual(resolved.0, 2560)
+        XCTAssertEqual(resolved.1, 1600)
+    }
+
+    func testMergeNativeHiDPIModesPreservesSystem4KHiDPIModes() {
+        let basePresets = ScalingCalculator.generateProportionalPresets(
+            nativeWidth: 3840,
+            nativeHeight: 2160,
+            maxBackingWidth: 7680,
+            maxBackingHeight: 4320
+        )
+        let systemModes: [DisplayModeInfo] = [
+            // Aspect-matched native HiDPI mode not in defaultPercents (300% = 1280x720)
+            DisplayModeInfo(
+                ioDisplayModeID: 10,
+                logicalWidth: 1280,
+                logicalHeight: 720,
+                pixelWidth: 2560,
+                pixelHeight: 1440,
+                refreshRate: 144.0,
+                isUsableForDesktopGUI: true,
+                ioFlags: 0
+            ),
+            // Distorted aspect ratio (4:3 on 16:9) should NOT be merged
+            DisplayModeInfo(
+                ioDisplayModeID: 11,
+                logicalWidth: 1600,
+                logicalHeight: 1200,
+                pixelWidth: 3200,
+                pixelHeight: 2400,
+                refreshRate: 60.0,
+                isUsableForDesktopGUI: true,
+                ioFlags: 0
+            )
+        ]
+
+        let merged = ScalingCalculator.mergeNativeHiDPIModes(
+            basePresets,
+            nativeWidth: 3840,
+            nativeHeight: 2160,
+            availableModes: systemModes
+        )
+        XCTAssertTrue(merged.contains { $0.logicalWidth == 2560 && $0.logicalHeight == 1440 })
+        XCTAssertTrue(merged.contains { $0.logicalWidth == 1280 && $0.logicalHeight == 720 })
+        XCTAssertFalse(merged.contains { $0.logicalWidth == 1600 && $0.logicalHeight == 1200 })
+    }
+
+    // MARK: - CoreAudio DDC Volume Routing
+
+    func testAudioOutputRoutingPrefersDDCForExternalDisplayAudioOnly() {
+        let dpMonitor = DefaultAudioOutputInfo(
+            deviceID: 10,
+            name: "LG HDR 4K",
+            transportType: kAudioDeviceTransportTypeDisplayPort,
+            hasSystemVolumeControl: false
+        )
+        XCTAssertTrue(dpMonitor.shouldRouteVolumeKeysToDDC)
+
+        let hdmiMonitor = DefaultAudioOutputInfo(
+            deviceID: 11,
+            name: "DELL U2723QE",
+            transportType: kAudioDeviceTransportTypeHDMI,
+            hasSystemVolumeControl: true
+        )
+        XCTAssertTrue(hdmiMonitor.shouldRouteVolumeKeysToDDC)
+
+        let airpods = DefaultAudioOutputInfo(
+            deviceID: 12,
+            name: "AirPods Pro",
+            transportType: kAudioDeviceTransportTypeBluetooth,
+            hasSystemVolumeControl: true
+        )
+        XCTAssertFalse(airpods.shouldRouteVolumeKeysToDDC)
+
+        let builtinSpeakers = DefaultAudioOutputInfo(
+            deviceID: 13,
+            name: "MacBook Pro Speakers",
+            transportType: kAudioDeviceTransportTypeBuiltIn,
+            hasSystemVolumeControl: true
+        )
+        XCTAssertFalse(builtinSpeakers.shouldRouteVolumeKeysToDDC)
+    }
+
+    func testBestMatchingDDCDisplayIDMatchesAudioDeviceNameThenCursor() {
+        let candidates: [(displayID: CGDirectDisplayID, name: String)] = [
+            (2, "DELL U2723QE"),
+            (3, "LG HDR 4K")
+        ]
+
+        // Exact/contains match on audio device name wins over cursor
+        XCTAssertEqual(
+            AudioOutputHelper.bestMatchingDDCDisplayID(
+                audioDeviceName: "LG HDR 4K",
+                candidates: candidates,
+                cursorDisplayID: 2,
+                selectedDisplayID: 2
+            ),
+            3
+        )
+
+        // When audio device name is generic, falls back to cursor display
+        XCTAssertEqual(
+            AudioOutputHelper.bestMatchingDDCDisplayID(
+                audioDeviceName: "Display Audio",
+                candidates: candidates,
+                cursorDisplayID: 2,
+                selectedDisplayID: 3
+            ),
+            2
+        )
     }
 }

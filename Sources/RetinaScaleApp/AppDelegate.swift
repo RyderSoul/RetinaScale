@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.wakeObserver = nil
         }
         viewModel?.invalidateSafetyTimer()
+        MediaKeyController.shared.stop()
         BrightnessControlService.shared.resetAllSoftwareAdjustments()
         VirtualHiDPIService.shared.stopAllSessions()
         DisplayManager.shared.stopMonitoring()
@@ -50,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func setupPopover(with viewModel: RetinaScaleViewModel) {
         let popover = NSPopover()
-        popover.contentSize = NSSize(width: 368, height: 648)
+        popover.contentSize = NSSize(width: 368, height: 680)
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
@@ -62,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         )
         let hostingController = NSHostingController(rootView: rootView)
-        hostingController.preferredContentSize = NSSize(width: 368, height: 648)
+        hostingController.preferredContentSize = NSSize(width: 368, height: 680)
         popover.contentViewController = hostingController
         self.popover = popover
     }
@@ -141,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             popover.performClose(nil)
         } else {
             viewModel?.refreshDisplays(triggerAutoApply: false)
+            viewModel?.refreshMediaKeyStatus()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
         }

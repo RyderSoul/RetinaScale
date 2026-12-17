@@ -82,6 +82,59 @@ public enum ScalingCalculator {
         }
     }
 
+    /// Merges any aspect-ratio-matching native HiDPI modes already exposed by macOS
+    /// so built-in system HiDPI options are never hidden from the preset grid or slider.
+    public static func mergeNativeHiDPIModes(
+        _ presets: [ProportionalPreset],
+        nativeWidth: Int,
+        nativeHeight: Int,
+        availableModes: [DisplayModeInfo]
+    ) -> [ProportionalPreset] {
+        guard nativeWidth >= minLogicalWidth, nativeHeight >= minLogicalHeight else {
+            return presets
+        }
+
+        var byID: [String: ProportionalPreset] = [:]
+        for preset in presets {
+            byID[preset.id] = preset
+        }
+
+        for mode in availableModes where mode.isUsableForDesktopGUI && mode.isHiDPI {
+            guard mode.logicalWidth >= 960,
+                  mode.logicalHeight >= 540,
+                  mode.logicalWidth <= nativeWidth,
+                  mode.logicalHeight <= nativeHeight else {
+                continue
+            }
+            let key = "\(mode.logicalWidth)x\(mode.logicalHeight)"
+            guard byID[key] == nil else { continue }
+
+            let err = aspectRatioErrorPercent(
+                logicalWidth: mode.logicalWidth,
+                logicalHeight: mode.logicalHeight,
+                nativeWidth: nativeWidth,
+                nativeHeight: nativeHeight
+            )
+            guard err <= 0.6 else { continue }
+
+            let pct = Int((Double(nativeWidth) / Double(mode.logicalWidth) * 100.0).rounded())
+            byID[key] = ProportionalPreset(
+                logicalWidth: mode.logicalWidth,
+                logicalHeight: mode.logicalHeight,
+                uiScalePercent: pct,
+                label: scaleLabel(forPercent: pct),
+                isCustom: false
+            )
+        }
+
+        return byID.values.sorted { lhs, rhs in
+            if lhs.logicalWidth != rhs.logicalWidth {
+                return lhs.logicalWidth > rhs.logicalWidth
+            }
+            return lhs.logicalHeight > rhs.logicalHeight
+        }
+    }
+
     public static func presetForZoomPercent(
         _ zoomPercent: Int,
         nativeWidth: Int,

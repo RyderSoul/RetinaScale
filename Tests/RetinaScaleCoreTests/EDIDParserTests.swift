@@ -181,4 +181,56 @@ final class EDIDParserTests: XCTestCase {
         )
         XCTAssertFalse(emptyFallback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
+
+    func testParse4KDisplayIDExtensionOverrides1080PBaseBlock() {
+        var base = [UInt8](makeValid128ByteEDID(nativeWidth: 1920, nativeHeight: 1080))
+        base[126] = 1 // 1 extension block
+
+        // Build 128-byte DisplayID 2.0 extension block (tag 0x70) with Type VII detailed timing (0x22) for 3840x2160
+        var ext = [UInt8](repeating: 0, count: 128)
+        ext[0] = 0x70 // DisplayID extension tag
+        ext[1] = 0x20 // Version 2.0
+        ext[2] = 23   // Section payload bytes (3-byte block header + 20-byte timing)
+        ext[3] = 0x00
+        ext[4] = 0x00
+
+        // Data block at offset 5: tag 0x22 (Type VII timing), rev 0, len 20
+        ext[5] = 0x22
+        ext[6] = 0x00
+        ext[7] = 20
+
+        // 20-byte timing payload at offset 8..27: hActive-1 at [4..5], vActive-1 at [12..13]
+        let hActiveMinus1 = UInt16(3840 - 1)
+        let vActiveMinus1 = UInt16(2160 - 1)
+        ext[8 + 3] = 0x80 // Preferred timing flag
+        ext[8 + 4] = UInt8(hActiveMinus1 & 0xFF)
+        ext[8 + 5] = UInt8((hActiveMinus1 >> 8) & 0xFF)
+        ext[8 + 12] = UInt8(vActiveMinus1 & 0xFF)
+        ext[8 + 13] = UInt8((vActiveMinus1 >> 8) & 0xFF)
+
+        let combined = Data(base + ext)
+        let parsed = EDIDParser.parseRawEDID(combined)
+        XCTAssertEqual(parsed.nativePixelWidth, 3840)
+        XCTAssertEqual(parsed.nativePixelHeight, 2160)
+    }
+
+    func testParse4KCTA861ExtensionOverrides1080PBaseBlock() {
+        var base = [UInt8](makeValid128ByteEDID(nativeWidth: 1920, nativeHeight: 1080))
+        base[126] = 1 // 1 extension block
+
+        // Build 128-byte CTA-861 extension block (tag 0x02) with a Video Data Block containing VIC 97 (3840x2160 @ 60Hz)
+        var ext = [UInt8](repeating: 0, count: 128)
+        ext[0] = 0x02 // CTA-861 tag
+        ext[1] = 0x03 // Revision 3
+        ext[2] = 7    // DTD offset (data blocks occupy bytes 4..6)
+        ext[3] = 0x00
+        ext[4] = (2 << 5) | 2 // Tag 2 (Video Data Block), length 2
+        ext[5] = 0x80 | 97    // VIC 97 (3840x2160), native bit set
+        ext[6] = 16           // VIC 16 (1920x1080)
+
+        let combined = Data(base + ext)
+        let parsed = EDIDParser.parseRawEDID(combined)
+        XCTAssertEqual(parsed.nativePixelWidth, 3840)
+        XCTAssertEqual(parsed.nativePixelHeight, 2160)
+    }
 }
