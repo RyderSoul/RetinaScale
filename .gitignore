@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+.swiftpm/
+build/
+AGENTS.md
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+*.log
