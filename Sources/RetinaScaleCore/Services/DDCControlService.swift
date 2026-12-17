@@ -136,23 +136,25 @@ public final class DDCControlService: @unchecked Sendable {
             let muteRes = readVCPInternal(avService, code: .audioMute)
             let inputRes = readVCPInternal(avService, code: .inputSource)
 
-            let isMuted = (muteRes.value?.current == 1)
+        // Never infer mute state from VCP 0x8D raw value because many monitor scalers invert 1/2 or 0/1.
+        // Treat volume == 0 as muted by default, and keep mute operations strictly on VCP 0x62.
+        let isMuted = (volumeRes.value?.current == 0)
 
-            return DDCDisplayState(
-                isBusAvailable: true,
-                busIdentifier: resolved.busToken,
-                supportsBrightness: brightRes.value != nil,
-                brightness: brightRes.value,
-                supportsContrast: contrastRes.value != nil,
-                contrast: contrastRes.value,
-                supportsVolume: volumeRes.value != nil,
-                volume: volumeRes.value,
-                supportsMute: muteRes.value != nil,
-                isMuted: isMuted,
-                supportsInputSource: inputRes.value != nil,
-                currentInputSource: inputRes.value?.current,
-                lastError: nil
-            )
+        return DDCDisplayState(
+            isBusAvailable: true,
+            busIdentifier: resolved.busToken,
+            supportsBrightness: brightRes.value != nil,
+            brightness: brightRes.value,
+            supportsContrast: contrastRes.value != nil,
+            contrast: contrastRes.value,
+            supportsVolume: volumeRes.value != nil,
+            volume: volumeRes.value,
+            supportsMute: muteRes.value != nil,
+            isMuted: isMuted,
+            supportsInputSource: inputRes.value != nil,
+            currentInputSource: inputRes.value?.current,
+            lastError: nil
+        )
         }
     }
 
@@ -268,7 +270,7 @@ public final class DDCControlService: @unchecked Sendable {
             supportsVolume: volumeRes.value != nil,
             volume: volumeRes.value,
             supportsMute: muteRes.value != nil,
-            isMuted: (muteRes.value?.current == 1),
+            isMuted: (volumeRes.value?.current == 0),
             supportsInputSource: inputRes.value != nil,
             currentInputSource: inputRes.value?.current,
             lastError: nil

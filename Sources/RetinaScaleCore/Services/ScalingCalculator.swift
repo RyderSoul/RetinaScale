@@ -20,7 +20,7 @@ public enum ScalingCalculator {
 
         let defaultPercents: [Int]
         if nativeWidth >= 3600 {
-            defaultPercents = [114, 120, 128, 133, 140, 150, 167, 175, 188, 200, 225, 240, 250]
+            defaultPercents = [100, 114, 120, 125, 128, 133, 140, 150, 167, 175, 188, 200, 225, 240, 250]
         } else if nativeWidth >= 2400 {
             defaultPercents = [100, 111, 115, 125, 133, 145, 152, 160, 178, 200]
         } else {

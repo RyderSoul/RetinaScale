@@ -686,11 +686,11 @@ struct KeyboardControlSubpageView: View {
                         .frame(width: 8, height: 8)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(viewModel.mediaKeyTapActive ? "媒体键接管已激活" : "需要辅助功能权限")
+                        Text(viewModel.mediaKeyTapActive ? "媒体键接管已激活" : "需要系统控制权限")
                             .font(.system(size: 12.5, weight: .semibold))
                         Text(viewModel.accessibilityGranted
                              ? "键盘音量键、静音键与亮度键可实时控制外接显示器"
-                             : "macOS 要求授予「辅助功能」权限后才能拦截键盘音量/亮度键")
+                             : "请在「隐私与安全性 → 系统与App保护覆盖」（旧版为「辅助功能」）中允许 RetinaScale")
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                     }
@@ -715,7 +715,7 @@ struct KeyboardControlSubpageView: View {
                 }
 
                 if !viewModel.accessibilityGranted {
-                    Text("提示：如果此前已授权过旧版 RetinaScale，覆盖更新后请在「隐私与安全性 → 辅助功能」中先关闭再重新打开 RetinaScale 开关。")
+                    Text("提示：如果列表里没有 RetinaScale，请点左下角「+」手动添加 /Applications/RetinaScale.app；若覆盖安装过新版，请删除后重新添加或关闭再打开。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                 }

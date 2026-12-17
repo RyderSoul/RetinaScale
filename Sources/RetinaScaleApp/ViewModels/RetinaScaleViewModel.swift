@@ -420,7 +420,11 @@ final class RetinaScaleViewModel: ObservableObject {
         let clamped = max(0, min(100, percent))
         let maxVal = cur.volume?.max ?? 100
         let raw = DDCValue.rawValue(forPercent: clamped, max: maxVal)
-        let unmuted = clamped > 0 ? false : cur.isMuted
+        let isMuted = (clamped == 0)
+
+        if clamped > 0 {
+            preMuteDDCVolume[id] = clamped
+        }
 
         updateCachedDDC(for: id) { state in
             DDCDisplayState(
@@ -433,76 +437,37 @@ final class RetinaScaleViewModel: ObservableObject {
                 supportsVolume: true,
                 volume: DDCValue(current: raw, max: maxVal),
                 supportsMute: state.supportsMute,
-                isMuted: unmuted,
+                isMuted: isMuted,
                 supportsInputSource: state.supportsInputSource,
                 currentInputSource: state.currentInputSource,
                 lastError: nil
             )
         }
 
+        // Write strictly VCP 0x62 (Audio Volume) and never blindly emit VCP 0x8D,
+        // because many monitors invert 0x8D values (1=unmute, 2=mute) and would mute on volume changes.
         scheduleDebouncedDDCWrite(key: "vol-\(id)", code: .audioVolume, value: UInt16(clamping: raw), display: display)
-        if clamped > 0 && cur.isMuted && cur.supportsMute {
-            scheduleDebouncedDDCWrite(key: "mute-\(id)", code: .audioMute, value: 2, display: display)
-        }
     }
 
     func toggleDDCMute(for display: DisplayInfo) {
         let id = display.displayID
-        guard let cur = ddcStates[id], (cur.supportsMute || cur.supportsVolume) else {
-            showBanner(.info, "当前显示器不支持 DDC 硬件静音/音量。")
+        guard let cur = ddcStates[id], cur.supportsVolume else {
+            showBanner(.info, "当前显示器不支持 DDC 硬件音量控制。")
             return
         }
 
-        let targetMuted = !cur.isMuted
-        if cur.supportsMute {
-            updateCachedDDC(for: id) { state in
-                DDCDisplayState(
-                    isBusAvailable: state.isBusAvailable,
-                    busIdentifier: state.busIdentifier,
-                    supportsBrightness: state.supportsBrightness,
-                    brightness: state.brightness,
-                    supportsContrast: state.supportsContrast,
-                    contrast: state.contrast,
-                    supportsVolume: state.supportsVolume,
-                    volume: state.volume,
-                    supportsMute: state.supportsMute,
-                    isMuted: targetMuted,
-                    supportsInputSource: state.supportsInputSource,
-                    currentInputSource: state.currentInputSource,
-                    lastError: nil
-                )
+        let currentPct = cur.volume?.percent ?? 0
+        let targetMuted = !(cur.isMuted || currentPct == 0)
+
+        // Implement mute/unmute purely via VCP 0x62 (save & zero / restore) for universal firmware compatibility.
+        if targetMuted {
+            if currentPct > 0 {
+                preMuteDDCVolume[id] = currentPct
             }
-            // MCCS 0x8D: 1 = Mute, 2 = Unmute
-            scheduleDebouncedDDCWrite(key: "mute-\(id)", code: .audioMute, value: targetMuted ? 1 : 2, display: display)
-        } else if cur.supportsVolume {
-            // Software fallback for monitors lacking 0x8D: drop volume to 0 and restore previous volume.
-            if targetMuted {
-                let currentPct = cur.volume?.percent ?? 50
-                if currentPct > 0 {
-                    preMuteDDCVolume[id] = currentPct
-                }
-                setDDCVolumePercent(0, for: display)
-                updateCachedDDC(for: id) { state in
-                    DDCDisplayState(
-                        isBusAvailable: state.isBusAvailable,
-                        busIdentifier: state.busIdentifier,
-                        supportsBrightness: state.supportsBrightness,
-                        brightness: state.brightness,
-                        supportsContrast: state.supportsContrast,
-                        contrast: state.contrast,
-                        supportsVolume: state.supportsVolume,
-                        volume: state.volume,
-                        supportsMute: state.supportsMute,
-                        isMuted: true,
-                        supportsInputSource: state.supportsInputSource,
-                        currentInputSource: state.currentInputSource,
-                        lastError: nil
-                    )
-                }
-            } else {
-                let restore = preMuteDDCVolume[id] ?? 50
-                setDDCVolumePercent(restore, for: display)
-            }
+            setDDCVolumePercent(0, for: display)
+        } else {
+            let restore = max(6, preMuteDDCVolume[id] ?? 50)
+            setDDCVolumePercent(restore, for: display)
         }
     }
 
@@ -1338,7 +1303,7 @@ final class RetinaScaleViewModel: ObservableObject {
 
     func requestAccessibilityForMediaKeys() {
         MediaKeyController.requestAccessibilityPermission()
-        showBanner(.info, "请在「系统设置 → 隐私与安全性 → 辅助功能」中勾选 RetinaScale（若覆盖安装过新版，请先取消勾选再重新打开一次）。")
+        showBanner(.info, "请在「系统设置 → 隐私与安全性 → 系统与App保护覆盖」（旧版 macOS 为「辅助功能」）中点「+」添加并允许 RetinaScale。")
     }
 
     func setEnableVolumeKeysForDDC(_ enabled: Bool) {
