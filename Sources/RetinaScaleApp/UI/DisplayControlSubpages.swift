@@ -127,10 +127,7 @@ struct ColorModeSubpageView: View {
 
             if snapshot.supportsHDR {
                 ControlSectionCard {
-                    Toggle(isOn: Binding(
-                        get: { snapshot.isHDREnabled },
-                        set: { _ in viewModel.toggleHDR(for: display) }
-                    )) {
+                    HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("启用 HDR 模式")
                                 .font(.system(size: 12.5, weight: .medium))
@@ -138,10 +135,16 @@ struct ColorModeSubpageView: View {
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.secondary)
                         }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { snapshot.isHDREnabled },
+                            set: { _ in viewModel.toggleHDR(for: display) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .disabled(isVirtualActive)
                     }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .disabled(isVirtualActive)
                 }
             }
 
@@ -559,12 +562,7 @@ struct ConfigProtectionSubpageView: View {
     var body: some View {
         VStack(spacing: 10) {
             ControlSectionCard {
-                Toggle(isOn: Binding(
-                    get: { protection.enabled },
-                    set: { enabled in
-                        viewModel.updateConfigProtection({ $0.enabled = enabled }, for: display)
-                    }
-                )) {
+                HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("启用配置保护")
                             .font(.system(size: 13, weight: .semibold))
@@ -572,9 +570,17 @@ struct ConfigProtectionSubpageView: View {
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { protection.enabled },
+                        set: { enabled in
+                            viewModel.updateConfigProtection({ $0.enabled = enabled }, for: display)
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
                 }
-                .toggleStyle(.switch)
-                .controlSize(.small)
             }
 
             ControlSectionCard {

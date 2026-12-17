@@ -86,7 +86,7 @@ struct ScalingPresetsView: View {
                 Text("等比例滑块调节")
                     .font(.system(size: 11.5, weight: .medium))
                 Spacer()
-                Text("\(zoomInt)% · \(targetW)×\(targetH)")
+                Text(verbatim: "\(zoomInt)% · \(targetW)×\(targetH)")
                     .font(.system(size: 11.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(exceedsLimit ? Color.orange : Color.primary)
@@ -96,7 +96,7 @@ struct ScalingPresetsView: View {
                 .controlSize(.small)
 
             HStack(spacing: 8) {
-                Text("2x 渲染 \(targetW * 2)×\(targetH * 2) · 比例误差 \(String(format: "%.2f", ratioError))%")
+                Text(verbatim: "2x 渲染 \(targetW * 2)×\(targetH * 2) · 比例误差 \(String(format: "%.2f", ratioError))%")
                     .font(.system(size: 10.5))
                     .foregroundStyle(exceedsLimit ? Color.orange : Color.secondary)
                     .monospacedDigit()

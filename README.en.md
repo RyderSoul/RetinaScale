@@ -10,6 +10,7 @@ A native macOS menu bar display controller for external 2K, 4K, and ultrawide mo
 ![Swift 5.10+](https://img.shields.io/badge/Swift-5.10%2B-d94f30?style=flat-square&logo=swift&logoColor=white)
 ![Apple Silicon](https://img.shields.io/badge/Arch-Apple%20Silicon-0969da?style=flat-square)
 ![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-1f883d?style=flat-square)
+[![License: MIT](https://img.shields.io/badge/License-MIT-6e7781?style=flat-square)](LICENSE)
 
 [简体中文](README.md) · **English**
 
@@ -29,6 +30,18 @@ It combines **proportional dual-engine HiDPI scaling** with a **Control Center-s
 | App Mode | Menu bar agent (`LSUIElement = true`, no Dock icon; left-click for panel, right-click for quick menu) |
 | Bundle ID | `app.retinascaler.RetinaScale` |
 | Version | `1.0.0` (Release `.app` ~4.4 MB, `.dmg` ~2.4 MB) |
+
+---
+
+## Screenshots
+
+<div align="center">
+
+| <img src="Resources/screenshots/panel-main.png" width="260" alt="Control Center Panel" /> | <img src="Resources/screenshots/panel-hidpi.png" width="260" alt="Proportional HiDPI Scaling" /> | <img src="Resources/screenshots/panel-colormode.png" width="260" alt="Color Modes & HDR" /> |
+| :---: | :---: | :---: |
+| Control Center Panel | Proportional HiDPI Scaling | Color Modes & HDR |
+
+</div>
 
 ---
 
@@ -153,10 +166,17 @@ These commands inspect state and print diagnostics without writing to disk or al
 
 ```text
 RetinaScale/
+├── LICENSE
 ├── Package.swift
+├── README.en.md
+├── README.md
 ├── Resources/
 │   ├── AppIcon.icns
-│   └── AppIcon.png
+│   ├── AppIcon.png
+│   └── screenshots/
+│       ├── panel-colormode.png
+│       ├── panel-hidpi.png
+│       └── panel-main.png
 ├── scripts/
 │   ├── build_app.sh
 │   ├── generate_icon.swift
@@ -213,3 +233,9 @@ RetinaScale/
 - **Built-in HDMI on M1 / M1 Pro**: The internal HDMI port on M1 and M1 Pro Macs routes through an internal protocol converter where standard `IOAVService` I2C transactions often fail. Use a USB-C / Thunderbolt to DisplayPort connection when DDC/CI hardware control is needed.
 - **Intel Macs**: Hardware DDC/CI is not currently implemented on Intel Macs; software Gamma dimming, HiDPI scaling, color profiles, and display rotation remain available.
 - **Private API Behavior**: Physical link color mode switching and Apple built-in reference modes rely on private macOS interfaces, whose behavior may change across major macOS releases due to WindowServer policy updates.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).

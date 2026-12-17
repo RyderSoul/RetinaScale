@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func setupPopover(with viewModel: RetinaScaleViewModel) {
         let popover = NSPopover()
-        popover.contentSize = NSSize(width: 368, height: 610)
+        popover.contentSize = NSSize(width: 368, height: 648)
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         )
         let hostingController = NSHostingController(rootView: rootView)
-        hostingController.preferredContentSize = NSSize(width: 368, height: 610)
+        hostingController.preferredContentSize = NSSize(width: 368, height: 648)
         popover.contentViewController = hostingController
         self.popover = popover
     }

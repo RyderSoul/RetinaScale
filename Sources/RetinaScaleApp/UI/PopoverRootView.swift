@@ -88,7 +88,7 @@ struct PopoverRootView: View {
             Divider()
             footerBar
         }
-        .frame(width: 368, height: 610)
+        .frame(width: 368, height: 648)
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: viewModel.selectedDisplayID) { _, _ in
             isScrubbingResolution = false
@@ -140,7 +140,7 @@ struct PopoverRootView: View {
                                 .background(Capsule().fill(Color.accentColor.opacity(0.14)))
                                 .foregroundStyle(Color.accentColor)
                         }
-                        Text("\(display.nativePixelWidth)×\(display.nativePixelHeight) · \(display.aspectRatioLabel) · \(display.currentMode.refreshRateLabel)")
+                        Text(verbatim: "\(display.nativePixelWidth)×\(display.nativePixelHeight) · \(display.aspectRatioLabel) · \(display.currentMode.refreshRateLabel)")
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .monospacedDigit()

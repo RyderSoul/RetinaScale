@@ -10,6 +10,7 @@
 ![Swift 5.10+](https://img.shields.io/badge/Swift-5.10%2B-d94f30?style=flat-square&logo=swift&logoColor=white)
 ![Apple Silicon](https://img.shields.io/badge/Arch-Apple%20Silicon-0969da?style=flat-square)
 ![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-1f883d?style=flat-square)
+[![License: MIT](https://img.shields.io/badge/License-MIT-6e7781?style=flat-square)](LICENSE)
 
 **简体中文** · [English](README.en.md)
 
@@ -29,6 +30,18 @@
 | 应用形态 | 菜单栏常驻应用（`LSUIElement = true`，不占 Dock 图标；左键打开面板，右键快捷菜单） |
 | Bundle ID | `app.retinascaler.RetinaScale` |
 | 当前版本 | `1.0.0`（Release `.app` 约 4.4 MB，`.dmg` 安装包约 2.4 MB） |
+
+---
+
+## 界面预览
+
+<div align="center">
+
+| <img src="Resources/screenshots/panel-main.png" width="260" alt="主控制面板" /> | <img src="Resources/screenshots/panel-hidpi.png" width="260" alt="等比例 HiDPI 缩放" /> | <img src="Resources/screenshots/panel-colormode.png" width="260" alt="色彩模式与 HDR" /> |
+| :---: | :---: | :---: |
+| 主控制面板 | 等比例 HiDPI 缩放 | 色彩模式与 HDR |
+
+</div>
 
 ---
 
@@ -153,10 +166,17 @@ swift scripts/generate_icon.swift
 
 ```text
 RetinaScale/
+├── LICENSE
 ├── Package.swift
+├── README.en.md
+├── README.md
 ├── Resources/
 │   ├── AppIcon.icns
-│   └── AppIcon.png
+│   ├── AppIcon.png
+│   └── screenshots/
+│       ├── panel-colormode.png
+│       ├── panel-hidpi.png
+│       └── panel-main.png
 ├── scripts/
 │   ├── build_app.sh
 │   ├── generate_icon.swift
@@ -213,3 +233,9 @@ RetinaScale/
 - **M1 / M1 Pro 机身自带 HDMI 接口**：该接口经由内部协议转换芯片输出，标准 `IOAVService` I2C 通信通常不通。如需使用 DDC/CI 硬件控制，建议优先通过 USB-C / Thunderbolt 转 DisplayPort 连接显示器。
 - **Intel Mac 支持范围**：Intel 平台目前未实现硬件 DDC/CI 控制；软件 Gamma 调光、HiDPI 缩放、色彩描述文件与屏幕旋转等功能仍可正常使用。
 - **私有框架策略差异**：链路色彩模式切换与 Apple 内建参考模式依赖 macOS 私有接口，不同 macOS 大版本的实际可用性可能受 WindowServer 策略调整影响。
+
+---
+
+## 开源协议
+
+本项目采用 [MIT License](LICENSE) 开源。
